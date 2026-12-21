@@ -6,6 +6,8 @@
 const crypto = require("crypto");
 const { SHOP_URL, STRIPE_KEY, SOURCE, CATALOG, cors, stripe } = require("../lib/shop");
 const MAX_QTY = 20;
+// discount codes: finn16 makes every Holiday Shop CD (holiday: true in the catalog) $16
+const CODES = { finn16: { price: 1600, only: "holiday" } };
 
 module.exports = async (req, res) => {
   cors(req, res, "POST");
@@ -16,6 +18,9 @@ module.exports = async (req, res) => {
   const body = req.body || {};
   const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
   if (!name) return res.status(400).json({ error: "Type your name so we know whose order it is." });
+  const code = String(body.code || "").trim().toLowerCase();
+  const deal = code ? CODES[code] : null;
+  if (code && !deal) return res.status(400).json({ error: "That discount code doesn't work." });
   const items = Array.isArray(body.items) ? body.items : [];
   const form = new URLSearchParams();
   let n = 0, freeMovie = false;
@@ -33,7 +38,8 @@ module.exports = async (req, res) => {
       itemName += ` (${p.variants[it.side]})`;
     }
     form.append(`line_items[${n}][price_data][currency]`, "usd");
-    form.append(`line_items[${n}][price_data][unit_amount]`, String(p.price));
+    const price = deal && p[deal.only] ? Math.min(deal.price, p.price) : p.price;
+    form.append(`line_items[${n}][price_data][unit_amount]`, String(price));
     form.append(`line_items[${n}][price_data][product_data][name]`, itemName);
     form.append(`line_items[${n}][quantity]`, String(qty));
     n++;
@@ -42,7 +48,7 @@ module.exports = async (req, res) => {
 
   // short order number to say at the stand, e.g. PK-4821
   const order = "PK-" + crypto.randomInt(1000, 10000);
-  const meta = { source: SOURCE, order, name, ...(freeMovie ? { free_movie: "yes" } : {}) };
+  const meta = { source: SOURCE, order, name, ...(freeMovie ? { free_movie: "yes" } : {}), ...(deal ? { code } : {}) };
   Object.entries(meta).forEach(([k, v]) => {
     form.append(`metadata[${k}]`, v);
     form.append(`payment_intent_data[metadata][${k}]`, v);
